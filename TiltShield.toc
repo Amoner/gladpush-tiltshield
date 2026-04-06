@@ -3,8 +3,6 @@
 ## Notes: Anti-tilt toolkit for rated PvP — hides ratings, filters toxic chat, replaces whispers with encouragement | gladpush.gg | Originally TiltShield by Skitstep
 ## Author: Skitstep
 ## Version: 2.0
-## RequiredDeps: Blizzard_PVPUI, Blizzard_InspectUI, Blizzard_PVPMatch
-## LoadWith: Blizzard_PVPUI
 ## IconTexture: TiltShield_Logo.jpg
 ## SavedVariables: GladPushDB
 

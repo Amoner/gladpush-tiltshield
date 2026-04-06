@@ -41,46 +41,31 @@ end
 -- Remove rating columns from the table builder
 local function removeRatingColumns(tableBuilder)
     if addon.showRatings then return end
-    if not IsInRatedPvP() then return end
     if not tableBuilder or not tableBuilder.columns then return end
 
-    -- Try to identify and remove rating columns by their properties
-    local removedAny = false
     for i = #tableBuilder.columns, 1, -1 do
         if IsRatingColumn(tableBuilder.columns[i]) then
             tremove(tableBuilder.columns, i)
-            removedAny = true
         end
-    end
-
-    -- Fallback: remove last 2 columns if detection didn't find anything
-    if not removedAny then
-        tremove(tableBuilder.columns)
-        tremove(tableBuilder.columns)
     end
 end
 
 -- Register the hook when ConstructPVPMatchTable becomes available
 local hooked = false
 local function SetupMatchHooks()
-    if hooked then return end
+    if hooked then return true end
     if type(ConstructPVPMatchTable) == "function" then
         hooksecurefunc("ConstructPVPMatchTable", removeRatingColumns)
         hooked = true
+        return true
     end
 end
 
--- Try to hook immediately (works if Blizzard_PVPMatch was force-loaded via RequiredDeps)
-SetupMatchHooks()
-
--- Fallback: wait for Blizzard_PVPMatch to load on demand
-if not hooked then
-    local f = CreateFrame("Frame")
-    f:RegisterEvent("ADDON_LOADED")
-    f:SetScript("OnEvent", function(self, event, loadedAddon)
-        if loadedAddon == "Blizzard_PVPMatch" then
-            SetupMatchHooks()
-            self:UnregisterEvent("ADDON_LOADED")
-        end
-    end)
-end
+-- Poll for ConstructPVPMatchTable instead of using ADDON_LOADED,
+-- to avoid tainting Blizzard's secure on-demand loading path.
+local poller = CreateFrame("Frame")
+poller:SetScript("OnUpdate", function(self)
+    if SetupMatchHooks() then
+        self:SetScript("OnUpdate", nil)
+    end
+end)

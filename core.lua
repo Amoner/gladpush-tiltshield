@@ -88,11 +88,19 @@ local function UpdateRatingDisplay(frame, ratingType)
 end
 
 local function updateMe(self)
-    UpdateRatingDisplay(self.Arena2v2, "ARENA_2v2")
-    UpdateRatingDisplay(self.Arena3v3, "ARENA_3v3")
-    UpdateRatingDisplay(self.RatedBG, "RatedBG")
-    UpdateRatingDisplay(self.RatedSoloShuffle, "RatedSoloShuffle")
-    UpdateRatingDisplay(self.RatedBGBlitz, "RatedBGBlitz")
+    local brackets = {
+        {"Arena2v2", "ARENA_2v2"},
+        {"Arena3v3", "ARENA_3v3"},
+        {"RatedBG", "RatedBG"},
+        {"RatedSoloShuffle", "RatedSoloShuffle"},
+        {"RatedBGBlitz", "RatedBGBlitz"},
+    }
+    for _, info in ipairs(brackets) do
+        local frame = self[info[1]]
+        if frame and frame.CurrentRating and frame.Tier then
+            pcall(UpdateRatingDisplay, frame, info[2])
+        end
+    end
 end
 
 local function hideInspectedRating(self)
@@ -163,23 +171,22 @@ local function hideMatchResultsRating()
     end
 end
 
-local function OnEvent(self, event, isLogin, isReload)
-    if isLogin or isReload then
-        -- Initialize saved variables
-        GladPushDB = GladPushDB or {}
-        if not GladPushDB.filterPatterns then
-            -- First run: load default filter patterns
-            GladPushDB.filterPatterns = {}
-            for _, p in ipairs(addon.defaultFilterPatterns or {}) do
-                GladPushDB.filterPatterns[#GladPushDB.filterPatterns + 1] = p
-            end
-        end
-        addon.filterPatterns = GladPushDB.filterPatterns
+local pvpHooked = false
+local inspectHooked = false
+local matchHooked = false
 
-        CreateToggleButton()
+local function SetupPVPHooks()
+    if pvpHooked then return end
+    if not PVPQueueFrame then return end
+
+    CreateToggleButton()
+    if ConquestFrame_Update then
         hooksecurefunc("ConquestFrame_Update", updateMe)
+    end
+    if PVPQueueFrame.HonorInset and PVPQueueFrame.HonorInset.RatedPanel then
         hooksecurefunc(PVPQueueFrame.HonorInset.RatedPanel, "Show", hideTier)
-        hooksecurefunc("InspectPVPFrame_Update", hideInspectedRating)
+    end
+    if ConquestFrame then
         for _, pvpType in ipairs({"Arena2v2", "Arena3v3", "RatedBG", "RatedSoloShuffle", "RatedBGBlitz"}) do
             local frame = ConquestFrame[pvpType]
             if frame then
@@ -187,15 +194,57 @@ local function OnEvent(self, event, isLogin, isReload)
                 frame:HookScript("OnLeave", hideTooltip)
             end
         end
-
-        -- Hook match results to hide rating info every frame while it's shown,
-        -- preventing Blizzard animations from flashing numbers back on
-        if PVPMatchResults then
-            PVPMatchResults:HookScript("OnUpdate", hideMatchResultsRating)
-        end
     end
+
+    pvpHooked = true
 end
 
-local f = CreateFrame("Frame")
-f:RegisterEvent("PLAYER_ENTERING_WORLD")
-f:SetScript("OnEvent", OnEvent)
+local function SetupInspectHooks()
+    if inspectHooked then return end
+    if not InspectPVPFrame_Update then return end
+    hooksecurefunc("InspectPVPFrame_Update", hideInspectedRating)
+    inspectHooked = true
+end
+
+local function SetupMatchHooks()
+    if matchHooked then return end
+    if not PVPMatchResults then return end
+    PVPMatchResults:HookScript("OnUpdate", hideMatchResultsRating)
+    matchHooked = true
+end
+
+-- Initialize saved variables on our own ADDON_LOADED only
+local initFrame = CreateFrame("Frame")
+initFrame:RegisterEvent("ADDON_LOADED")
+initFrame:SetScript("OnEvent", function(self, event, arg1)
+    if arg1 == addonName then
+        GladPushDB = GladPushDB or {}
+        if not GladPushDB.filterPatterns then
+            GladPushDB.filterPatterns = {}
+            for _, p in ipairs(addon.defaultFilterPatterns or {}) do
+                GladPushDB.filterPatterns[#GladPushDB.filterPatterns + 1] = p
+            end
+        end
+        addon.filterPatterns = GladPushDB.filterPatterns
+        self:UnregisterEvent("ADDON_LOADED")
+    end
+end)
+
+-- Poll for Blizzard addon availability instead of using ADDON_LOADED.
+-- This avoids running insecure code during Blizzard's secure on-demand
+-- loading path, which would taint the PVP UI and grey out the Rated tab.
+local poller = CreateFrame("Frame")
+poller:SetScript("OnUpdate", function(self)
+    if not pvpHooked and PVPQueueFrame then
+        SetupPVPHooks()
+    end
+    if not inspectHooked and InspectPVPFrame_Update then
+        SetupInspectHooks()
+    end
+    if not matchHooked and PVPMatchResults then
+        SetupMatchHooks()
+    end
+    if pvpHooked and inspectHooked and matchHooked then
+        self:SetScript("OnUpdate", nil)
+    end
+end)
